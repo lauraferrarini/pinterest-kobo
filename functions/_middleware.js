@@ -23,8 +23,7 @@ h1{font-size:26px;margin:8px 0 12px}
 .nav span{display:inline-block;padding:12px 10px}
 .pastas{font-size:0;margin:0 -5px}
 .pastas a{display:inline-block;width:50%;padding:5px;box-sizing:border-box;vertical-align:top;text-decoration:none;font-size:20px}
-.pastas img{width:100%;height:auto;display:block;border:2px solid #000}
-.pastas .vaziaimg{display:block;border:2px dashed #000;padding-top:133%}
+.pastas .capa{display:block;padding-top:133%;border:2px solid #000;background-color:#eee;background-position:center;background-repeat:no-repeat;-webkit-background-size:cover;background-size:cover}
 .pastas b{display:block;margin-top:4px}
 .pastas i{font-style:normal;font-size:16px}
 .grade{font-size:0;margin:0 -4px}
@@ -365,8 +364,8 @@ function blocoPastas(pastas) {
   }
   return `<div class="pastas">` + pastas.map((p) => {
     const capa = p.fotos.length
-      ? `<img src="${miniUrl(p.fotos[0])}" alt="">`
-      : `<span class="vaziaimg"></span>`;
+      ? `<span class="capa" style="background-image:url(${miniUrl(p.fotos[0])})"></span>`
+      : `<span class="capa" style="border-style:dashed;background-color:#fff"></span>`;
     const n = p.fotos.length;
     return `<a href="/minhas/pasta?id=${enc(p.id)}">${capa}<b>${esc(p.nome)}</b><i>${n} foto${n === 1 ? "" : "s"}</i></a>`;
   }).join("") + `</div>`;
