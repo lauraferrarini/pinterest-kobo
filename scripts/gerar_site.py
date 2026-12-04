@@ -51,7 +51,7 @@ h1{font-size:26px;margin:8px 0 12px}
 .nav span{display:inline-block;padding:12px 10px}
 .pastas{font-size:0;margin:0 -5px}
 .pastas a{display:inline-block;width:50%;padding:5px;box-sizing:border-box;vertical-align:top;text-decoration:none;font-size:20px}
-.pastas img{width:100%;height:auto;display:block;border:2px solid #000}
+.pastas .capa{display:block;padding-top:133%;border:2px solid #000;background-color:#eee;background-position:center;background-repeat:no-repeat;-webkit-background-size:cover;background-size:cover}
 .pastas b{display:block;margin-top:4px}
 .pastas i{font-style:normal;font-size:16px}
 .grade{font-size:0;margin:0 -4px}
@@ -302,8 +302,8 @@ def bloco_pastas(de, lista, url_de):
     partes = ['<div class="pastas">']
     for a in lista:
         capa = a["capa"]
-        img = (f'<img src="{link(de, capa["mini"])}"{tamanho(capa["mini"])} alt="">'
-               if capa else "")
+        img = (f'<span class="capa" style="background-image:url({link(de, capa["mini"])})"></span>'
+               if capa else '<span class="capa"></span>')
         n = a["total"]
         partes.append(
             f'<a href="{url_de(a)}">{img}<b>{esc(a["nome"])}</b>'
