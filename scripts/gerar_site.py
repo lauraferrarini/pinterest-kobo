@@ -30,7 +30,8 @@ SITE = RAIZ / "site"
 FOTOS = SITE / "fotos"
 
 POR_PAGINA = 30                 # miniaturas por página da grade
-MINI = (360, 480)               # miniatura cortada em 3:4
+MINI = (360, 1440)              # miniatura sem corte: 360 de largura (no máximo 4x mais alta que larga)
+COLUNAS = 3                     # colunas da grade (estilo Pinterest)
 TELA = (1264, 1680)             # tela da Kobo Libra Colour
 ZOOM = (2000, 2000)             # versão ampliada (só criada se a original for maior que a tela)
 EXTENSOES = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic", ".heif"}
@@ -54,7 +55,8 @@ h1{font-size:26px;margin:8px 0 12px}
 .pastas b{display:block;margin-top:4px}
 .pastas i{font-style:normal;font-size:16px}
 .grade{font-size:0;margin:0 -4px}
-.grade .cel{display:inline-block;width:33.33%;padding:4px;box-sizing:border-box;position:relative;vertical-align:top}
+.grade .col{display:inline-block;width:33.33%;vertical-align:top}
+.grade .cel{display:block;padding:4px;box-sizing:border-box;position:relative}
 .grade .cel a.f{display:block}
 .grade img{width:100%;height:auto;display:block;border:1px solid #000}
 .foto{text-align:center}
@@ -197,7 +199,9 @@ def gerar_versoes(item):
         return False
     if item["mini"] in precisa:
         item["mini"].parent.mkdir(parents=True, exist_ok=True)
-        ImageOps.fit(im, MINI, Image.LANCZOS).save(item["mini"], "JPEG", quality=72, optimize=True)
+        m = im.copy()
+        m.thumbnail(MINI, Image.LANCZOS)
+        m.save(item["mini"], "JPEG", quality=72, optimize=True)
     if item["tela"] in precisa:
         item["tela"].parent.mkdir(parents=True, exist_ok=True)
         t = im.copy()
@@ -272,6 +276,24 @@ def caminho_zoom(album, item):
     return SITE / "z" / album["url"] / item["stem"] / "index.html"
 
 
+def montar_grade(celulas):
+    """Grade estilo Pinterest: cada foto entra na coluna mais curta até ali."""
+    cols, alturas = [[] for _ in range(COLUNAS)], [0.0] * COLUNAS
+    for proporcao, html_cel in celulas:
+        k = alturas.index(min(alturas))
+        cols[k].append(html_cel)
+        alturas[k] += proporcao
+    return '<div class="grade">' + "".join(f'<div class="col">{"".join(c)}</div>' for c in cols) + "</div>"
+
+
+def dims_mini(caminho):
+    try:
+        with Image.open(caminho) as im:
+            return im.width, im.height
+    except Exception:
+        return 0, 0
+
+
 def link_grade(de, album, n):
     return link_pagina(de, caminho_grade(album, n))
 
@@ -280,7 +302,7 @@ def bloco_pastas(de, lista, url_de):
     partes = ['<div class="pastas">']
     for a in lista:
         capa = a["capa"]
-        img = (f'<img src="{link(de, capa["mini"])}" width="{MINI[0]}" height="{MINI[1]}" alt="">'
+        img = (f'<img src="{link(de, capa["mini"])}"{tamanho(capa["mini"])} alt="">'
                if capa else "")
         n = a["total"]
         partes.append(
@@ -303,14 +325,15 @@ def paginar(album, titulo, topo_html, extra_primeira=None):
             ant = f'<a href="{link_grade(pag, album, n - 1)}">‹ Anterior</a>' if n > 1 else ""
             prox = f'<a href="{link_grade(pag, album, n + 1)}">Próxima ›</a>' if n < total_pag else ""
             nav = f'<div class="nav">{ant}<span>Página {n} de {total_pag}</span>{prox}</div>'
-        grade = ['<div class="grade">']
+        celulas = []
         for it in fatia:
-            grade.append(
+            w, h = it["dims"]
+            celulas.append((h / w if w else 1.33,
                 f'<span class="cel" id="f-{esc(it["stem"])}">'
                 f'<a class="f" href="{link_pagina(pag, caminho_foto(album, it))}">'
-                f'<img src="{link(pag, it["mini"])}" width="{MINI[0]}" height="{MINI[1]}" alt=""></a>'
-                f'{mais(album["url"] + "/" + it["stem"])}</span>')
-        grade.append("</div>")
+                f'<img src="{link(pag, it["mini"])}" width="{w}" height="{h}" alt=""></a>'
+                f'{mais(album["url"] + "/" + it["stem"])}</span>'))
+        grade = [montar_grade(celulas)]
         corpo = (topo_html(pag) + f"<h1>{esc(titulo)}</h1>"
                  + (extra_primeira(pag) if n == 1 and extra_primeira else "")
                  + nav + "".join(grade) + nav)
@@ -352,18 +375,21 @@ def main():
 
     # se os ajustes mudaram, refaz todas as versões pra Kobo
     marca = SITE / "mini" / ".ajustes"
-    ajustes = f"{SATURACAO}|{PRETOS}|{CONTRASTE}|{MINI}|{TELA}|{ZOOM}"
+    ajustes = f"semcorte|{SATURACAO}|{PRETOS}|{CONTRASTE}|{MINI}|{TELA}|{ZOOM}"
     if not marca.exists() or marca.read_text() != ajustes:
         for d in ("mini", "tela", "zoom"):
             shutil.rmtree(SITE / d, ignore_errors=True)
 
     esperados = set()
+    dims = {}  # tamanho de cada miniatura, usado pela grade das "Minhas pastas"
     for p in pastas:
         for album in [p] + p["secoes"]:
             ok = [it for it in album["itens"] if gerar_versoes(it)]
             album["itens"] = ok
             for it in ok:
                 esperados.update({it["mini"], it["tela"], it["zoom"]})
+                it["dims"] = dims_mini(it["mini"])
+                dims[album["url"] + "/" + it["stem"]] = list(it["dims"])
     marca.parent.mkdir(parents=True, exist_ok=True)
     marca.write_text(ajustes)
     for pasta in ("mini", "tela", "zoom"):
@@ -408,17 +434,18 @@ def main():
     quando = ultima.read_text(encoding="utf-8").splitlines()[0] if ultima.exists() else ""
     lista = (bloco_pastas(inicio, pastas, lambda p: link_grade(inicio, p, 1))
              if pastas else '<p class="vazio">Nenhuma pasta ainda. Rode a atualização.</p>')
-    # Aba "Minhas pastas" e o botão Buscar pins novos são do Cloudflare (com login).
     corpo = (
         '<div class="abas"><a class="ativa" href="./">Pinterest</a><a href="/minhas/">Minhas pastas</a></div>'
         + lista
+        + '<form method="post" action="/atualizar" class="nav"><button type="submit">Buscar pins novos</button></form>'
         + (f'<p class="info">Última atualização: {esc(quando)}</p>' if quando else "")
-        + "<!--pin2k-rodape--><!--/pin2k-rodape-->"
     )
     escrever(inicio, pagina_html("pin2k", corpo))
 
+    escrever(SITE / "dims.json", json.dumps(dims, separators=(",", ":")))
+
     # Diz ao Cloudflare quais endereços passam pelo login (o resto é servido direto, mais rápido).
-    rotas = {"version": 1, "include": ["/", "/p/*", "/v/*", "/minhas", "/minhas/*", "/entrar", "/criar-conta", "/sair", "/atualizar"],
+    rotas = {"version": 1, "include": ["/p/*", "/v/*", "/minhas", "/minhas/*", "/entrar", "/criar-conta", "/sair", "/atualizar"],
              "exclude": []}
     escrever(SITE / "_routes.json", json.dumps(rotas, indent=2))
 
