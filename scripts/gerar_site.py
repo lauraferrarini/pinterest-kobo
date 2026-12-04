@@ -6,7 +6,9 @@ faz em endereços terminados em .html.
 As versões pra Kobo (mini, tela, zoom) recebem um realce de cor; as fotos
 originais em site/fotos/ não são alteradas.
 """
+import hashlib
 import html
+import json
 import os
 import re
 import shutil
@@ -52,10 +54,17 @@ h1{font-size:26px;margin:8px 0 12px}
 .pastas b{display:block;margin-top:4px}
 .pastas i{font-style:normal;font-size:16px}
 .grade{font-size:0;margin:0 -4px}
-.grade a{display:inline-block;width:33.33%;padding:4px;box-sizing:border-box}
+.grade .cel{display:inline-block;width:33.33%;padding:4px;box-sizing:border-box;position:relative;vertical-align:top}
+.grade .cel a.f{display:block}
 .grade img{width:100%;height:auto;display:block;border:1px solid #000}
 .foto{text-align:center}
-.foto img{max-width:100%;max-height:1500px;height:auto}
+.foto .cel{display:inline-block;position:relative;max-width:100%}
+.foto img{max-width:100%;max-height:1500px;height:auto;display:block}
+.mais{display:none;position:absolute;top:10px;right:10px;width:36px;padding:7px 0;background:#fff;border:2px solid #000;border-radius:18px}
+.mais i{display:block;width:6px;height:6px;border-radius:3px;background:#000;margin:2px auto}
+.abas{display:table;width:100%;table-layout:fixed;border:2px solid #000;border-radius:10px;margin:4px 0 14px}
+.abas a{display:table-cell;text-align:center;padding:12px 4px;text-decoration:none;font-size:20px}
+.abas a.ativa{background:#000;color:#fff}
 .zoom{overflow:auto}
 .zoom img{width:200%;max-width:none;height:auto;display:block}
 .info{text-align:center;font-size:16px;margin:6px 0}
@@ -88,8 +97,9 @@ def chave_ordem(stem):
     return (-pin, "_".join(partes[1:]))
 
 
-def pin_id(stem):
-    return stem.split("_")[0]
+def resumo(caminho):
+    """Impressão digital do conteúdo do arquivo (pra achar fotos repetidas)."""
+    return hashlib.md5(caminho.read_bytes()).hexdigest()
 
 
 def link(de_pagina, para, pasta=False):
@@ -98,6 +108,21 @@ def link(de_pagina, para, pasta=False):
     if pasta:
         rel = rel + "/" if rel != "." else "./"
     return rel
+
+
+def mais(foto_id):
+    """Botão de três pontinhos (só aparece quando você está logada)."""
+    return (f'<a class="mais" href="/minhas/salvar?foto={quote(foto_id, safe="")}" '
+            f'onclick="return pin2k(this)" data-foto="{esc(foto_id)}"><i></i><i></i><i></i></a>')
+
+
+def tamanho(caminho):
+    """width/height da imagem, pra página já reservar o espaço antes de carregar."""
+    try:
+        with Image.open(caminho) as im:
+            return f' width="{im.width}" height="{im.height}"'
+    except Exception:
+        return ""
 
 
 def link_pagina(de, alvo):
@@ -221,8 +246,11 @@ def ler_pastas():
                     secoes.append({"nome": s.name, "slug": sslug, "itens": itens,
                                    "url": f"{bslug}/{sslug}"})
         itens = ler_album(d, bslug)
-        ids_secoes = {pin_id(i["stem"]) for sec in secoes for i in sec["itens"]}
-        itens = [i for i in itens if pin_id(i["stem"]) not in ids_secoes]
+        # O Pinterest entrega os pins das seções também na pasta principal (com outro código).
+        # Esconde da grade principal as fotos idênticas a alguma foto de seção.
+        if secoes:
+            nas_secoes = {resumo(i["original"]) for sec in secoes for i in sec["itens"]}
+            itens = [i for i in itens if resumo(i["original"]) not in nas_secoes]
         if itens or secoes:
             pastas.append({"nome": d.name, "slug": bslug, "itens": itens,
                            "secoes": secoes, "url": bslug})
@@ -278,8 +306,10 @@ def paginar(album, titulo, topo_html, extra_primeira=None):
         grade = ['<div class="grade">']
         for it in fatia:
             grade.append(
-                f'<a href="{link_pagina(pag, caminho_foto(album, it))}">'
-                f'<img src="{link(pag, it["mini"])}" width="{MINI[0]}" height="{MINI[1]}" alt=""></a>')
+                f'<span class="cel" id="f-{esc(it["stem"])}">'
+                f'<a class="f" href="{link_pagina(pag, caminho_foto(album, it))}">'
+                f'<img src="{link(pag, it["mini"])}" width="{MINI[0]}" height="{MINI[1]}" alt=""></a>'
+                f'{mais(album["url"] + "/" + it["stem"])}</span>')
         grade.append("</div>")
         corpo = (topo_html(pag) + f"<h1>{esc(titulo)}</h1>"
                  + (extra_primeira(pag) if n == 1 and extra_primeira else "")
@@ -301,7 +331,8 @@ def paginas_fotos(album, titulo):
         nav = f'<div class="nav">{ant}<a href="{grade}">Grade</a>{prox}</div>'
         corpo = (
             nav
-            + f'<div class="foto"><a href="{ampliar}"><img src="{link(pag, it["tela"])}" alt=""></a></div>'
+            + f'<div class="foto"><span class="cel"><a href="{ampliar}"><img src="{link(pag, it["tela"])}"{tamanho(it["tela"])} alt=""></a>'
+            + f'{mais(album["url"] + "/" + it["stem"])}</span></div>'
             + f'<div class="info">{esc(titulo)} · {idx + 1} de {len(itens)}</div>'
             + f'<div class="nav"><a href="{ampliar}">Ampliar</a></div>'
             + nav
@@ -377,13 +408,19 @@ def main():
     quando = ultima.read_text(encoding="utf-8").splitlines()[0] if ultima.exists() else ""
     lista = (bloco_pastas(inicio, pastas, lambda p: link_grade(inicio, p, 1))
              if pastas else '<p class="vazio">Nenhuma pasta ainda. Rode a atualização.</p>')
+    # Aba "Minhas pastas" e o botão Buscar pins novos são do Cloudflare (com login).
     corpo = (
-        "<h1>Minhas pastas</h1>" + lista
-        + '<form method="post" action="atualizar" class="nav">'
-          '<button type="submit">Buscar pins novos</button></form>'
+        '<div class="abas"><a class="ativa" href="./">Pinterest</a><a href="/minhas/">Minhas pastas</a></div>'
+        + lista
         + (f'<p class="info">Última atualização: {esc(quando)}</p>' if quando else "")
+        + "<!--pin2k-rodape--><!--/pin2k-rodape-->"
     )
-    escrever(inicio, pagina_html("Minhas pastas", corpo))
+    escrever(inicio, pagina_html("pin2k", corpo))
+
+    # Diz ao Cloudflare quais endereços passam pelo login (o resto é servido direto, mais rápido).
+    rotas = {"version": 1, "include": ["/", "/p/*", "/v/*", "/minhas", "/minhas/*", "/entrar", "/criar-conta", "/sair", "/atualizar"],
+             "exclude": []}
+    escrever(SITE / "_routes.json", json.dumps(rotas, indent=2))
 
     total = sum(p["total"] for p in pastas)
     print(f"Site gerado: {len(pastas)} pasta(s), {total} foto(s).")
