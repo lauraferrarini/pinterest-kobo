@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "include": [
+    "/",
+    "/p/*",
+    "/v/*",
+    "/minhas",
+    "/minhas/*",
+    "/entrar",
+    "/criar-conta",
+    "/sair",
+    "/atualizar"
+  ],
+  "exclude": []
+}
