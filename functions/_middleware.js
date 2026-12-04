@@ -6,8 +6,9 @@
 //   (pro botão Buscar pins novos) GITHUB_TOKEN (Secret) e GITHUB_REPO = lauraferrarini/pinterest-kobo
 //
 // Contas e pastas ficam guardadas no KV (não no GitHub). O robô nunca mexe nelas.
-// Cada conta tem as próprias pastas. A primeira conta criada é a "dona": só ela vê o
-// botão Buscar pins novos. Pra apagar uma conta: no KV, apague "usuario:NOME" e "pastas:NOME".
+// Cada conta tem as próprias pastas.
+// Esqueceu a senha? No KV, apague só "usuario:NOME" e a pessoa cria a conta de novo com o
+// mesmo nome: as pastas ("pastas:NOME") voltam. Pra excluir de vez, apague as duas.
 // O JavaScript aqui é do tipo antigo (var, function) de propósito: o navegador da Kobo é velho.
 
 const POR_PAGINA = 30;
@@ -27,7 +28,8 @@ h1{font-size:26px;margin:8px 0 12px}
 .pastas b{display:block;margin-top:4px}
 .pastas i{font-style:normal;font-size:16px}
 .grade{font-size:0;margin:0 -4px}
-.grade .cel{display:inline-block;width:33.33%;padding:4px;box-sizing:border-box;position:relative;vertical-align:top}
+.grade .col{display:inline-block;width:33.33%;vertical-align:top}
+.grade .cel{display:block;padding:4px;box-sizing:border-box;position:relative}
 .grade .cel a.f{display:block}
 .grade img{width:100%;height:auto;display:block;border:1px solid #000}
 .foto{text-align:center}
@@ -137,6 +139,31 @@ function miniUrl(id) { return `/mini/${id}.jpg`; }
 function telaUrl(id) { return `/tela/${id}.jpg`; }
 function zoomUrl(id) { return `/zoom/${id}.jpg`; }
 
+// Tamanho das miniaturas (arquivo dims.json gerado pelo robô), pra montar a grade estilo Pinterest.
+let DIMS = null;
+async function lerDims(env, url) {
+  if (!DIMS) {
+    try {
+      const r = await env.ASSETS.fetch(new URL("/dims.json", url));
+      DIMS = r.ok ? await r.json() : {};
+    } catch (e) { DIMS = {}; }
+  }
+  return DIMS;
+}
+
+// celulas: [{ id, href, ancora }] -> 3 colunas, cada foto na coluna mais curta
+function montarGrade(celulas, dims) {
+  const cols = [[], [], []], alturas = [0, 0, 0];
+  for (const c of celulas) {
+    const d = dims[c.id] || [0, 0];
+    const k = alturas.indexOf(Math.min(...alturas));
+    cols[k].push(`<span class="cel" id="${c.ancora}"><a class="f" href="${c.href}">` +
+      `<img src="${miniUrl(c.id)}"${d[0] ? ` width="${d[0]}" height="${d[1]}"` : ""} alt=""></a>${maisBotao(c.id)}</span>`);
+    alturas[k] += d[0] ? d[1] / d[0] : 1.33;
+  }
+  return `<div class="grade">${cols.map((c) => `<div class="col">${c.join("")}</div>`).join("")}</div>`;
+}
+
 function maisBotao(id) {
   return `<a class="mais" href="/minhas/salvar?foto=${enc(id)}" onclick="return pin2k(this)" data-foto="${esc(id)}"><i></i><i></i><i></i></a>`;
 }
@@ -184,7 +211,7 @@ async function cookieDe(env, nome, conta) {
   return `pin2k=${nome}.${await assinatura(env, nome, conta)}; Path=/; Max-Age=${UM_ANO}; HttpOnly; Secure; SameSite=Lax`;
 }
 
-// Devolve { nome, dona } se estiver logado, ou null.
+// Devolve { nome } se estiver logado, ou null.
 async function quemEsta(request, env) {
   if (!env.PASTAS) return null;
   const c = lerCookie(request, "pin2k");
@@ -194,7 +221,7 @@ async function quemEsta(request, env) {
   if (!NOME_OK.test(nome)) return null;
   const conta = await env.PASTAS.get(`usuario:${nome}`, "json");
   if (!conta || c.slice(ponto + 1) !== (await assinatura(env, nome, conta))) return null;
-  return { nome, dona: (await env.PASTAS.get("config:dona")) === nome };
+  return { nome };
 }
 
 function destinoSeguro(volta) {
@@ -257,7 +284,6 @@ async function criarConta(request, env, url) {
       const sal = hex(crypto.getRandomValues(new Uint8Array(16)));
       const conta = { sal, hash: await hashSenha(senha, sal), criada: new Date().toISOString() };
       await env.PASTAS.put(`usuario:${nome}`, JSON.stringify(conta));
-      if (!(await env.PASTAS.get("config:dona"))) await env.PASTAS.put("config:dona", nome);
       return ir(destinoSeguro(volta), { "Set-Cookie": await cookieDe(env, nome, conta) });
     }
     erro = `<p class="aviso">${esc(erro)}</p>`;
@@ -339,7 +365,7 @@ function blocoPastas(pastas) {
   }
   return `<div class="pastas">` + pastas.map((p) => {
     const capa = p.fotos.length
-      ? `<img src="${miniUrl(p.fotos[0])}" width="360" height="480" alt="">`
+      ? `<img src="${miniUrl(p.fotos[0])}" alt="">`
       : `<span class="vaziaimg"></span>`;
     const n = p.fotos.length;
     return `<a href="/minhas/pasta?id=${enc(p.id)}">${capa}<b>${esc(p.nome)}</b><i>${n} foto${n === 1 ? "" : "s"}</i></a>`;
@@ -436,13 +462,13 @@ async function minhas(request, env, url, u) {
         `<span>Página ${n} de ${total}</span>` +
         `${n < total ? `<a href="/minhas/pasta?id=${pid}&pag=${n + 1}">Próxima ›</a>` : ""}</div>`;
     }
-    const grade = fatia.map((id, k) =>
-      `<span class="cel" id="f-${ini + k}"><a class="f" href="/minhas/foto?pasta=${pid}&i=${ini + k}">` +
-      `<img src="${miniUrl(id)}" width="360" height="480" alt=""></a>${maisBotao(id)}</span>`).join("");
+    const grade = montarGrade(fatia.map((id, k) => ({
+      id, ancora: `f-${ini + k}`, href: `/minhas/foto?pasta=${pid}&i=${ini + k}`,
+    })), await lerDims(env, url));
     const vazio = fotos.length ? "" : `<p class="info">Pasta vazia. Toque nos três pontinhos de uma foto pra adicionar.</p>`;
     return pagina(pasta.nome, `
       ${topo}<h1>${esc(pasta.nome)}</h1>${vazio}
-      ${nav}<div class="grade">${grade}</div>${nav}
+      ${nav}${grade}${nav}
       <p class="pequeno"><a href="/minhas/renomear?id=${pid}">Renomear</a> · <a href="/minhas/apagar?id=${pid}">Apagar pasta</a></p>
       ${popup(dados, fatia)}`);
   }
@@ -502,8 +528,6 @@ async function minhas(request, env, url, u) {
 
 // ---------- botão Buscar pins novos ----------
 
-const RODAPE_LOGADA = `<form method="post" action="/atualizar" class="nav"><button type="submit">Buscar pins novos</button></form>`;
-
 async function atualizar(env) {
   if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) {
     return pagina("Falta configurar", `<h1>Falta configurar</h1><p>Faltam GITHUB_TOKEN e GITHUB_REPO no Cloudflare.</p><div class="nav"><a href="/">‹ Início</a></div>`);
@@ -540,8 +564,6 @@ export async function onRequest({ request, env, next }) {
   }
   if (p === "/atualizar") {
     if (request.method !== "POST") return ir("/");
-    const u = await quemEsta(request, env);
-    if (!u || !u.dona) return ir("/");
     return atualizar(env);
   }
   if (p === "/minhas" || p.startsWith("/minhas/")) {
@@ -551,9 +573,8 @@ export async function onRequest({ request, env, next }) {
     return minhas(request, env, url, u);
   }
 
-  // Páginas do Pinterest: com login, ganham os três pontinhos + popup
-  // (e, pra dona, o botão Buscar pins novos na página inicial).
-  if (p === "/" || p.startsWith("/p/") || p.startsWith("/v/")) {
+  // Páginas do Pinterest: com login, ganham os três pontinhos + popup.
+  if (p.startsWith("/p/") || p.startsWith("/v/")) {
     const u = await quemEsta(request, env);
     if (!u) return next();
     const pedido = new Request(request);
@@ -562,12 +583,8 @@ export async function onRequest({ request, env, next }) {
     const resp = await next(pedido);
     if (!(resp.headers.get("content-type") || "").includes("text/html")) return resp;
     let texto = await resp.text();
-    if (p === "/") {
-      if (u.dona) texto = texto.replace(/<!--pin2k-rodape-->[\s\S]*?<!--\/pin2k-rodape-->/, RODAPE_LOGADA);
-    } else {
-      const fotos = fotosDaPagina(texto);
-      if (fotos.length) texto = texto.replace("</body>", popup(await lerDados(env, u), fotos) + "</body>");
-    }
+    const fotos = fotosDaPagina(texto);
+    if (fotos.length) texto = texto.replace("</body>", popup(await lerDados(env, u), fotos) + "</body>");
     const h = new Headers(resp.headers);
     h.delete("content-length");
     h.delete("etag");
