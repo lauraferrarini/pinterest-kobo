@@ -29,7 +29,7 @@ RAIZ = Path(__file__).resolve().parent.parent
 SITE = RAIZ / "site"
 FOTOS = SITE / "fotos"
 
-POR_PAGINA = 30                 # miniaturas por página da grade
+CARREGA_JA = 15                 # quantas miniaturas carregam de cara (as outras vão carregando ao rolar)
 MINI = (360, 1440)              # miniatura sem corte: 360 de largura (no máximo 4x mais alta que larga)
 COLUNAS = 3                     # colunas da grade (estilo Pinterest)
 TELA = (1264, 1680)             # tela da Kobo Libra Colour
@@ -41,6 +41,23 @@ EXTENSOES = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".heic", ".heif"}
 SATURACAO = 1.35                # mais cor
 PRETOS = 14                     # sombras mais escuras: tons até esse nível (0-255) viram preto
 CONTRASTE = 1.08                # um pouco mais de contraste
+
+# Carrega as miniaturas conforme você rola e descarrega as que ficaram bem pra trás,
+# pra Kobo não travar com centenas de fotos numa página só.
+LAZY_JS = r"""(function(){
+var VAZIO='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+var imgs=document.getElementsByTagName('img'),lista=[],i;
+for(i=0;i<imgs.length;i++){if(imgs[i].getAttribute('data-src'))lista.push(imgs[i]);}
+function ver(){
+var alt=window.innerHeight||document.documentElement.clientHeight||800;
+for(var j=0;j<lista.length;j++){var im=lista[j],r=im.getBoundingClientRect();
+if(r.bottom>-2*alt&&r.top<3*alt){if(im.getAttribute('data-on')!='1'){im.src=im.getAttribute('data-src');im.setAttribute('data-on','1');}}
+else if(r.bottom<-6*alt||r.top>8*alt){if(im.getAttribute('data-on')=='1'){im.src=VAZIO;im.setAttribute('data-on','0');}}}
+}
+var t=null;function agendar(){if(t)clearTimeout(t);t=setTimeout(ver,120);}
+if(window.addEventListener){window.addEventListener('scroll',agendar,false);window.addEventListener('resize',agendar,false);window.addEventListener('load',ver,false);}
+ver();setTimeout(ver,600);
+})();"""
 
 CSS = """
 body{margin:0;padding:10px 12px 30px;background:#fff;color:#000;font-family:sans-serif;font-size:20px}
@@ -57,8 +74,8 @@ h1{font-size:26px;margin:8px 0 12px}
 .grade{font-size:0;margin:0 -4px}
 .grade .col{display:inline-block;width:33.33%;vertical-align:top}
 .grade .cel{display:block;padding:4px;box-sizing:border-box;position:relative}
-.grade .cel a.f{display:block}
-.grade img{width:100%;height:auto;display:block;border:1px solid #000}
+.grade .cel a.f{display:block;position:relative;height:0;overflow:hidden;background:#e6e6e6;outline:1px solid #000}
+.grade .cel a.f img{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
 .foto{text-align:center}
 .foto .cel{display:inline-block;position:relative;max-width:100%}
 .foto img{max-width:100%;max-height:1500px;height:auto;display:block}
@@ -263,9 +280,8 @@ def ler_pastas():
 
 # ---------- páginas ----------
 
-def caminho_grade(album, n):
-    base = SITE / "p" / album["url"]
-    return base / ("index.html" if n == 1 else f"pag{n}/index.html")
+def caminho_grade(album, n=1):
+    return SITE / "p" / album["url"] / "index.html"
 
 
 def caminho_foto(album, item):
@@ -313,31 +329,23 @@ def bloco_pastas(de, lista, url_de):
 
 
 def paginar(album, titulo, topo_html, extra_primeira=None):
-    itens = album["itens"]
-    total_pag = max(1, -(-len(itens) // POR_PAGINA))
-    for n in range(1, total_pag + 1):
-        pag = caminho_grade(album, n)
-        fatia = itens[(n - 1) * POR_PAGINA: n * POR_PAGINA]
-        for it in fatia:
-            it["pagina_grade"] = n
-        nav = ""
-        if total_pag > 1:
-            ant = f'<a href="{link_grade(pag, album, n - 1)}">‹ Anterior</a>' if n > 1 else ""
-            prox = f'<a href="{link_grade(pag, album, n + 1)}">Próxima ›</a>' if n < total_pag else ""
-            nav = f'<div class="nav">{ant}<span>Página {n} de {total_pag}</span>{prox}</div>'
-        celulas = []
-        for it in fatia:
-            w, h = it["dims"]
-            celulas.append((h / w if w else 1.33,
-                f'<span class="cel" id="f-{esc(it["stem"])}">'
-                f'<a class="f" href="{link_pagina(pag, caminho_foto(album, it))}">'
-                f'<img src="{link(pag, it["mini"])}" width="{w}" height="{h}" alt=""></a>'
-                f'{mais(album["url"] + "/" + it["stem"])}</span>'))
-        grade = [montar_grade(celulas)]
-        corpo = (topo_html(pag) + f"<h1>{esc(titulo)}</h1>"
-                 + (extra_primeira(pag) if n == 1 and extra_primeira else "")
-                 + nav + "".join(grade) + nav)
-        escrever(pag, pagina_html(titulo, corpo))
+    """Grade com todas as fotos numa página só (sem 'próxima página')."""
+    pag = caminho_grade(album)
+    celulas = []
+    for n, it in enumerate(album["itens"]):
+        w, h = it["dims"]
+        prop = h / w if w else 1.33
+        src = link(pag, it["mini"])
+        img = (f'<img src="{src}" data-src="{src}" data-on="1" alt="">' if n < CARREGA_JA
+               else f'<img data-src="{src}" alt="">')
+        celulas.append((prop,
+            f'<span class="cel" id="f-{esc(it["stem"])}">'
+            f'<a class="f" href="{link_pagina(pag, caminho_foto(album, it))}" style="padding-top:{prop * 100:.2f}%">'
+            f'{img}</a>{mais(album["url"] + "/" + it["stem"])}</span>'))
+    corpo = (topo_html(pag) + f"<h1>{esc(titulo)}</h1>"
+             + (extra_primeira(pag) if extra_primeira else "")
+             + montar_grade(celulas) + f"<script>{LAZY_JS}</script>")
+    escrever(pag, pagina_html(titulo, corpo))
 
 
 def paginas_fotos(album, titulo):
@@ -345,7 +353,7 @@ def paginas_fotos(album, titulo):
     for idx, it in enumerate(itens):
         pag = caminho_foto(album, it)
         zpag = caminho_zoom(album, it)
-        grade = link_grade(pag, album, it["pagina_grade"])
+        grade = link_grade(pag, album, 1) + f"#f-{quote(it['stem'])}"
         ampliar = link_pagina(pag, zpag)
         ant = (f'<a href="{link_pagina(pag, caminho_foto(album, itens[idx - 1]))}">‹ Anterior</a>'
                if idx > 0 else "")
