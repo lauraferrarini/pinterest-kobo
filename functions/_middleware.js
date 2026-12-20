@@ -11,7 +11,23 @@
 // mesmo nome: as pastas ("pastas:NOME") voltam. Pra excluir de vez, apague as duas.
 // O JavaScript aqui é do tipo antigo (var, function) de propósito: o navegador da Kobo é velho.
 
-const POR_PAGINA = 30;
+const CARREGA_JA = 15; // miniaturas que carregam de cara; as outras carregam ao rolar
+
+// Mesmo script do gerador: carrega ao rolar e descarrega o que ficou bem pra trás.
+const LAZY_JS = `(function(){
+var VAZIO='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+var imgs=document.getElementsByTagName('img'),lista=[],i;
+for(i=0;i<imgs.length;i++){if(imgs[i].getAttribute('data-src'))lista.push(imgs[i]);}
+function ver(){
+var alt=window.innerHeight||document.documentElement.clientHeight||800;
+for(var j=0;j<lista.length;j++){var im=lista[j],r=im.getBoundingClientRect();
+if(r.bottom>-2*alt&&r.top<3*alt){if(im.getAttribute('data-on')!='1'){im.src=im.getAttribute('data-src');im.setAttribute('data-on','1');}}
+else if(r.bottom<-6*alt||r.top>8*alt){if(im.getAttribute('data-on')=='1'){im.src=VAZIO;im.setAttribute('data-on','0');}}}
+}
+var t=null;function agendar(){if(t)clearTimeout(t);t=setTimeout(ver,120);}
+if(window.addEventListener){window.addEventListener('scroll',agendar,false);window.addEventListener('resize',agendar,false);window.addEventListener('load',ver,false);}
+ver();setTimeout(ver,600);
+})();`;
 const UM_ANO = 60 * 60 * 24 * 365;
 
 const CSS = `
@@ -29,8 +45,8 @@ h1{font-size:26px;margin:8px 0 12px}
 .grade{font-size:0;margin:0 -4px}
 .grade .col{display:inline-block;width:33.33%;vertical-align:top}
 .grade .cel{display:block;padding:4px;box-sizing:border-box;position:relative}
-.grade .cel a.f{display:block}
-.grade img{width:100%;height:auto;display:block;border:1px solid #000}
+.grade .cel a.f{display:block;position:relative;height:0;overflow:hidden;background:#e6e6e6;outline:1px solid #000}
+.grade .cel a.f img{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
 .foto{text-align:center}
 .foto .cel{display:inline-block;position:relative;max-width:100%}
 .foto img{max-width:100%;max-height:1500px;height:auto;display:block}
@@ -45,6 +61,9 @@ h1{font-size:26px;margin:8px 0 12px}
 .pequeno{text-align:center;font-size:16px;margin:16px 0}
 .aviso{border:2px solid #000;border-radius:8px;padding:10px 14px;margin:10px 0;text-align:center}
 .campo{margin:12px 0}
+.obs{display:block;font-size:15px;line-height:1.3;padding:3px 2px 0;text-decoration:none;color:#000;word-wrap:break-word}
+.obsv{display:block;margin:10px 0 4px;border:1px solid #000;border-radius:8px;padding:8px 10px;text-align:left;font-size:18px;line-height:1.4;text-decoration:none;color:#000;word-wrap:break-word;white-space:pre-wrap}
+.obsadd{display:block;margin:10px 0 4px;text-align:center;font-size:17px}
 input[type=text],input[type=password]{font-size:20px;padding:10px;border:2px solid #000;border-radius:8px;width:60%;box-sizing:border-box;font-family:sans-serif}
 `;
 
@@ -64,6 +83,13 @@ const CSS_POPUP = `
 .ck{display:inline-block;position:relative;width:18px;height:18px;border:2px solid #000;border-radius:4px;vertical-align:middle;margin:0 10px 2px 0}
 .op.sim .ck:after{content:"";position:absolute;left:5px;top:0;width:5px;height:11px;border:solid #000;border-width:0 3px 3px 0;-webkit-transform:rotate(45deg);transform:rotate(45deg)}
 .pop .tirar{display:block;width:100%;margin:6px 0 0;text-align:center;font-size:18px;padding:10px 4px}
+.pop .opobs{display:block;width:100%;text-align:left;margin:8px 0 0;padding:12px 2px 2px;font-size:18px;border:0;border-top:1px solid #000;border-radius:0;background:none;text-decoration:underline}
+.obsbox textarea{display:block;width:100%;min-height:160px;box-sizing:border-box;font-size:18px;line-height:1.35;padding:8px;border:2px solid #000;border-radius:8px;font-family:sans-serif;margin:0 0 8px}
+.obsbt{width:100%;border-collapse:collapse}
+.obsbt td{padding:0;vertical-align:middle}
+.obsbt .c2{width:110px;padding-left:6px}
+.obsbt button{width:100%;margin:0;padding:10px 0;font-size:18px}
+.obsbt .salvar{background:#000;color:#fff}
 `;
 
 const SCRIPT_POPUP = `
@@ -86,30 +112,63 @@ function pin2k(el){
     for (k = 0; k < tem.length; k++) if (tem[k] == p) sim = true;
     bs[j].className = sim ? 'op sim' : 'op';
   }
-  pop.style.display = 'block';
-  var r = el.getBoundingClientRect();
-  var sx = window.pageXOffset || document.documentElement.scrollLeft || 0;
-  var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
-  var larg = document.documentElement.clientWidth || window.innerWidth;
-  var alt = window.innerHeight || document.documentElement.clientHeight;
-  var w = pop.offsetWidth, h = pop.offsetHeight;
-  /* abre pra esquerda (alinhado aos pontinhos) se couber; senão pra direita */
-  var x = r.right - w;
-  if (x < 4) x = r.left;
-  /* abre pra baixo se couber; senão pra cima */
-  var y = r.bottom + 6;
-  if (y + h > alt - 4 && r.top - h - 6 >= 4) y = r.top - h - 6;
-  pop.style.left = (x + sx) + 'px';
-  pop.style.top = (y + sy) + 'px';
-  PIN2K_ABERTO = true;
+  var opobs = document.getElementById('pin2k-opobs');
+  if (opobs) opobs.innerHTML = (window.PIN2K_OBS && PIN2K_OBS[foto]) ? 'Ver observação' : 'Escrever observação';
+  pin2kObsFechar();
+  pin2kPosicionar(pop, el.getBoundingClientRect());
   return false;
 }
+/* coloca a caixa junto do que foi tocado: pra esquerda se couber (senão pra direita), pra baixo se couber (senão pra cima) */
+function pin2kPosicionar(caixa, r){
+  caixa.style.display = 'block';
+  var sx = window.pageXOffset || document.documentElement.scrollLeft || 0;
+  var sy = window.pageYOffset || document.documentElement.scrollTop || 0;
+  var alt = window.innerHeight || document.documentElement.clientHeight;
+  var w = caixa.offsetWidth, h = caixa.offsetHeight;
+  var x = r.right - w;
+  if (x < 4) x = r.left;
+  var y = r.bottom + 6;
+  if (y + h > alt - 4 && r.top - h - 6 >= 4) y = r.top - h - 6;
+  caixa.style.left = (x + sx) + 'px';
+  caixa.style.top = (y + sy) + 'px';
+  PIN2K_ABERTO = true;
+}
 function pin2kFechar(){ document.getElementById('pin2k-pop').style.display = 'none'; PIN2K_ABERTO = false; return false; }
-function pin2kDentro(n, cls){ while (n) { if (n.className && (' ' + n.className + ' ').indexOf(' ' + cls + ' ') >= 0) return true; if (n.id == 'pin2k-pop' && cls == 'pop') return true; n = n.parentNode; } return false; }
+function pin2kObsFechar(){ var b = document.getElementById('pin2k-obs'); if (b) b.style.display = 'none'; return false; }
+function pin2kAbrirObs(foto, volta, r){
+  var box = document.getElementById('pin2k-obs');
+  if (!box) return true;
+  var ins = box.getElementsByTagName('input'), i;
+  for (i = 0; i < ins.length; i++) {
+    if (ins[i].name == 'foto') ins[i].value = foto;
+    if (ins[i].name == 'volta') ins[i].value = volta;
+  }
+  box.getElementsByTagName('textarea')[0].value = (window.PIN2K_OBS && PIN2K_OBS[foto]) || '';
+  pin2kPosicionar(box, r);
+  return false;
+}
+/* tocar na observação (embaixo da foto) */
+function pin2kObs(el){
+  pin2kFechar();
+  var volta = location.pathname + location.search + (el.parentNode.id ? '#' + el.parentNode.id : '');
+  return pin2kAbrirObs(el.getAttribute('data-foto'), volta, el.getBoundingClientRect());
+}
+/* item "Observação" do menu dos três pontinhos */
+function pin2kObsMenu(){
+  var pop = document.getElementById('pin2k-pop');
+  var r = pop.getBoundingClientRect(), foto = '', volta = '', ins = pop.getElementsByTagName('input'), i;
+  for (i = 0; i < ins.length; i++) {
+    if (ins[i].name == 'foto') foto = ins[i].value;
+    if (ins[i].name == 'volta') volta = ins[i].value;
+  }
+  pin2kFechar();
+  return pin2kAbrirObs(foto, volta, { left: r.left, right: r.right, top: r.top, bottom: r.top });
+}
+function pin2kDentro(n, cls){ while (n) { if (n.className && (' ' + n.className + ' ').indexOf(' ' + cls + ' ') >= 0) return true; n = n.parentNode; } return false; }
 document.onclick = function(e){
   e = e || window.event;
   var t = e.target || e.srcElement;
-  if (PIN2K_ABERTO && !pin2kDentro(t, 'pop') && !pin2kDentro(t, 'mais')) pin2kFechar();
+  if (PIN2K_ABERTO && !pin2kDentro(t, 'pop') && !pin2kDentro(t, 'abre') && !pin2kDentro(t, 'mais')) { pin2kFechar(); pin2kObsFechar(); }
 };
 `;
 
@@ -150,22 +209,60 @@ async function lerDims(env, url) {
   return DIMS;
 }
 
-// celulas: [{ id, href, ancora }] -> 3 colunas, cada foto na coluna mais curta
+// celulas: [{ id, href, ancora, extra }] -> 3 colunas, cada foto na coluna mais curta
 function montarGrade(celulas, dims) {
   const cols = [[], [], []], alturas = [0, 0, 0];
-  for (const c of celulas) {
+  celulas.forEach((c, n) => {
     const d = dims[c.id] || [0, 0];
+    const prop = d[0] ? d[1] / d[0] : 1.33;
+    const src = miniUrl(c.id);
+    const img = n < CARREGA_JA ? `<img src="${src}" data-src="${src}" data-on="1" alt="">` : `<img data-src="${src}" alt="">`;
     const k = alturas.indexOf(Math.min(...alturas));
-    cols[k].push(`<span class="cel" id="${c.ancora}"><a class="f" href="${c.href}">` +
-      `<img src="${miniUrl(c.id)}"${d[0] ? ` width="${d[0]}" height="${d[1]}"` : ""} alt=""></a>${maisBotao(c.id)}</span>`);
-    alturas[k] += d[0] ? d[1] / d[0] : 1.33;
-  }
-  return `<div class="grade">${cols.map((c) => `<div class="col">${c.join("")}</div>`).join("")}</div>`;
+    cols[k].push(`<span class="cel" id="${c.ancora}"><a class="f" href="${c.href}" style="padding-top:${(prop * 100).toFixed(2)}%">` +
+      `${img}</a>${maisBotao(c.id)}${c.extra || ""}</span>`);
+    alturas[k] += prop + (c.extra ? 0.25 : 0);
+  });
+  return `<div class="grade">${cols.map((c) => `<div class="col">${c.join("")}</div>`).join("")}</div><script>${LAZY_JS}</script>`;
 }
 
 function maisBotao(id) {
-  return `<a class="mais" href="/minhas/salvar?foto=${enc(id)}" onclick="return pin2k(this)" data-foto="${esc(id)}"><i></i><i></i><i></i></a>`;
+  return `<a class="mais abre" href="/minhas/salvar?foto=${enc(id)}" onclick="return pin2k(this)" data-foto="${esc(id)}"><i></i><i></i><i></i></a>`;
 }
+
+// ---------- observações ----------
+
+// Começo do texto, cortado no último espaço, com "..." se for maior.
+function resumo(texto, max) {
+  const t = String(texto).replace(/\s+/g, " ").trim();
+  if (t.length <= max) return t;
+  const corte = t.slice(0, max);
+  const esp = corte.lastIndexOf(" ");
+  return (esp > max * 0.6 ? corte.slice(0, esp) : corte) + "...";
+}
+
+function linkObs(pasta, id, classe, conteudo) {
+  return `<a class="${classe} abre" href="/minhas/obs?pasta=${enc(pasta.id)}&foto=${enc(id)}" ` +
+    `onclick="return pin2kObs(this)" data-foto="${esc(id)}">${conteudo}</a>`;
+}
+
+function caixaObs(pasta, fotos) {
+  const obs = {};
+  for (const f of fotos) if (pasta.obs && pasta.obs[f]) obs[f] = pasta.obs[f];
+  const json = JSON.stringify(obs).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+  return `
+<div id="pin2k-obs" class="pop obsbox">
+  <div class="cab">Observação<a href="#" onclick="return pin2kObsFechar()">Fechar</a></div>
+  <form method="post" action="/minhas/obs">
+    <input type="hidden" name="pasta" value="${esc(pasta.id)}"><input type="hidden" name="foto" value=""><input type="hidden" name="volta" value="">
+    <textarea name="texto" rows="6" placeholder="Escreva aqui..."></textarea>
+    <table class="obsbt"><tr><td><button type="submit" name="acao" value="salvar" class="salvar">Salvar</button></td>
+    <td class="c2"><button type="submit" name="acao" value="apagar">Apagar</button></td></tr></table>
+  </form>
+</div>
+<script>var PIN2K_OBS = ${json};</script>`;
+}
+
+const ITEM_OBS = `<button type="button" id="pin2k-opobs" class="opobs abre" onclick="return pin2kObsMenu()">Escrever observação</button>`;
 
 const ABAS_MINHAS = `<div class="abas"><a href="/">Pinterest</a><a class="ativa" href="/minhas/">Minhas pastas</a></div>`;
 
@@ -394,14 +491,23 @@ async function minhas(request, env, url, u) {
       if (!alvo && nova) { alvo = { id: novoId(), nome: nova, fotos: [] }; dados.pastas.unshift(alvo); }
       if (alvo && foto) {
         const i = alvo.fotos.indexOf(foto);
-        if (i >= 0) alvo.fotos.splice(i, 1);
+        if (i >= 0) { alvo.fotos.splice(i, 1); if (alvo.obs) delete alvo.obs[foto]; }
         else alvo.fotos.unshift(foto);
         await gravar(env, u, dados);
       }
       return ir(volta ? destinoSeguro(volta) : `/minhas/salvar?foto=${enc(foto)}`);
     }
+    if (rota === "obs" && pasta && pasta.fotos.includes(foto)) {
+      const texto = String(f.get("texto") || "").replace(/\r\n/g, "\n").trim().slice(0, 3000);
+      pasta.obs = pasta.obs || {};
+      if (f.get("acao") === "apagar" || !texto) delete pasta.obs[foto];
+      else pasta.obs[foto] = texto;
+      await gravar(env, u, dados);
+      return ir(volta ? destinoSeguro(volta) : `/minhas/pasta?id=${enc(pasta.id)}`);
+    }
     if (rota === "remover" && pasta) {
       pasta.fotos = pasta.fotos.filter((x) => x !== foto);
+      if (pasta.obs) delete pasta.obs[foto];
       await gravar(env, u, dados);
       if (!pasta.fotos.length) return ir(`/minhas/pasta?id=${enc(pasta.id)}`);
       const i = Math.min(parseInt(f.get("i") || "0", 10) || 0, pasta.fotos.length - 1);
@@ -451,25 +557,17 @@ async function minhas(request, env, url, u) {
 
   // grade de uma pasta
   if (rota === "pasta") {
-    const total = Math.max(1, Math.ceil(fotos.length / POR_PAGINA));
-    const n = Math.min(Math.max(1, parseInt(q.get("pag") || "1", 10) || 1), total);
-    const ini = (n - 1) * POR_PAGINA;
-    const fatia = fotos.slice(ini, ini + POR_PAGINA);
-    let nav = "";
-    if (total > 1) {
-      nav = `<div class="nav">${n > 1 ? `<a href="/minhas/pasta?id=${pid}&pag=${n - 1}">‹ Anterior</a>` : ""}` +
-        `<span>Página ${n} de ${total}</span>` +
-        `${n < total ? `<a href="/minhas/pasta?id=${pid}&pag=${n + 1}">Próxima ›</a>` : ""}</div>`;
-    }
+    const fatia = fotos;
     const grade = montarGrade(fatia.map((id, k) => ({
-      id, ancora: `f-${ini + k}`, href: `/minhas/foto?pasta=${pid}&i=${ini + k}`,
+      id, ancora: `f-${k}`, href: `/minhas/foto?pasta=${pid}&i=${k}`,
+      extra: pasta.obs && pasta.obs[id] ? linkObs(pasta, id, "obs", esc(resumo(pasta.obs[id], 50))) : "",
     })), await lerDims(env, url));
     const vazio = fotos.length ? "" : `<p class="info">Pasta vazia. Toque nos três pontinhos de uma foto pra adicionar.</p>`;
     return pagina(pasta.nome, `
       ${topo}<h1>${esc(pasta.nome)}</h1>${vazio}
-      ${nav}${grade}${nav}
+      ${grade}
       <p class="pequeno"><a href="/minhas/renomear?id=${pid}">Renomear</a> · <a href="/minhas/apagar?id=${pid}">Apagar pasta</a></p>
-      ${popup(dados, fatia)}`);
+      ${popup(dados, fatia, ITEM_OBS)}${caixaObs(pasta, fatia)}`);
   }
 
   // uma foto da pasta
@@ -480,13 +578,15 @@ async function minhas(request, env, url, u) {
     const aqui = `/minhas/foto?pasta=${pid}&i=${i}`;
     if (rota === "zoom") {
       const voltar = `<div class="nav"><a href="${aqui}">‹ Voltar</a></div>`;
+      const obsZoom = pasta.obs && pasta.obs[id]
+        ? `<a class="obsv" href="/minhas/obs?pasta=${pid}&foto=${enc(id)}">${esc(pasta.obs[id])}</a>` : "";
       return pagina(pasta.nome, voltar +
-        `<div class="zoom"><img src="${zoomUrl(id)}" onerror="this.onerror=null;this.src='${telaUrl(id)}'" alt=""></div>` + voltar);
+        `<div class="zoom"><img src="${zoomUrl(id)}" onerror="this.onerror=null;this.src='${telaUrl(id)}'" alt=""></div>` +
+        obsZoom + voltar);
     }
-    const pag = Math.floor(i / POR_PAGINA) + 1;
     const nav = `<div class="nav">` +
       (i > 0 ? `<a href="/minhas/foto?pasta=${pid}&i=${i - 1}">‹ Anterior</a>` : "") +
-      `<a href="/minhas/pasta?id=${pid}&pag=${pag}#f-${i}">Grade</a>` +
+      `<a href="/minhas/pasta?id=${pid}#f-${i}">Grade</a>` +
       (i < fotos.length - 1 ? `<a href="/minhas/foto?pasta=${pid}&i=${i + 1}">Próxima ›</a>` : "") + `</div>`;
     const ampliar = `/minhas/zoom?pasta=${pid}&i=${i}`;
     const tirar = `<form method="post" action="/minhas/remover">` +
@@ -494,10 +594,34 @@ async function minhas(request, env, url, u) {
       `<input type="hidden" name="i" value="${i}"><button type="submit" class="tirar">Tirar de "${esc(pasta.nome)}"</button></form>`;
     return pagina(pasta.nome, nav +
       `<div class="foto"><span class="cel"><a href="${ampliar}"><img src="${telaUrl(id)}" alt=""></a>${maisBotao(id)}</span></div>` +
+      (pasta.obs && pasta.obs[id]
+        ? linkObs(pasta, id, "obsv", esc(pasta.obs[id]))
+        : linkObs(pasta, id, "obsadd", "+ Adicionar observação")) +
       `<div class="info">${esc(pasta.nome)} · ${i + 1} de ${fotos.length}</div>` +
       `<div class="nav"><a href="${ampliar}">Ampliar</a></div>` + nav +
       `<p class="pequeno"><a href="/v/${id}/">Ver no álbum do Pinterest</a></p>` +
-      popup(dados, [id], tirar));
+      popup(dados, [id], ITEM_OBS + tirar) + caixaObs(pasta, [id]));
+  }
+
+  // versão sem caixinha (se o JavaScript não funcionar)
+  if (rota === "obs") {
+    const foto = q.get("foto") || "";
+    const i = fotos.indexOf(foto);
+    if (i < 0) return ir(`/minhas/pasta?id=${pid}`);
+    const volta = `/minhas/foto?pasta=${pid}&i=${i}`;
+    return pagina("Observação", `
+      <div class="nav"><a href="${volta}">‹ Voltar</a></div>
+      <style>${CSS_POPUP}</style>
+      <div class="pop obsbox" style="display:block;position:static;margin:10px auto;width:auto;max-width:520px">
+        <div class="cab">Observação</div>
+        <form method="post" action="/minhas/obs">
+          <input type="hidden" name="pasta" value="${esc(pasta.id)}"><input type="hidden" name="foto" value="${esc(foto)}">
+          <input type="hidden" name="volta" value="${esc(volta)}">
+          <textarea name="texto" rows="8" placeholder="Escreva aqui...">${esc((pasta.obs && pasta.obs[foto]) || "")}</textarea>
+          <table class="obsbt"><tr><td><button type="submit" name="acao" value="salvar" class="salvar">Salvar</button></td>
+          <td class="c2"><button type="submit" name="acao" value="apagar">Apagar</button></td></tr></table>
+        </form>
+      </div>`);
   }
 
   if (rota === "renomear") {
