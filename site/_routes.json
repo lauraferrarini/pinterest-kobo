@@ -1,6 +1,7 @@
 {
   "version": 1,
   "include": [
+    "/",
     "/p/*",
     "/v/*",
     "/minhas",
@@ -8,7 +9,10 @@
     "/entrar",
     "/criar-conta",
     "/sair",
-    "/atualizar"
+    "/atualizar",
+    "/pin",
+    "/pin/*",
+    "/pinterest/*"
   ],
   "exclude": []
 }
