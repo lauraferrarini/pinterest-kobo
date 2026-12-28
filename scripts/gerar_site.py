@@ -443,7 +443,10 @@ def main():
     lista = (bloco_pastas(inicio, pastas, lambda p: link_grade(inicio, p, 1))
              if pastas else '<p class="vazio">Nenhuma pasta ainda. Rode a atualização.</p>')
     corpo = (
-        '<div class="abas"><a class="ativa" href="./">Pinterest</a><a href="/minhas/">Minhas pastas</a></div>'
+        # Pra todo mundo: "Pinterest" (estas cópias) e "Minhas pastas". Pra conta autorizada, o Cloudflare
+        # troca o bloco marcado por "Pinterest" (ao vivo) + "Pastas livros" (estas cópias).
+        '<div class="abas"><!--pin2k-abas--><a class="ativa" href="./">Pinterest</a><!--/pin2k-abas-->'
+        '<a href="/minhas/">Minhas pastas</a></div>'
         + lista
         + '<form method="post" action="/atualizar" class="nav"><button type="submit">Buscar pins novos</button></form>'
         + (f'<p class="info">Última atualização: {esc(quando)}</p>' if quando else "")
@@ -453,7 +456,8 @@ def main():
     escrever(SITE / "dims.json", json.dumps(dims, separators=(",", ":")))
 
     # Diz ao Cloudflare quais endereços passam pelo login (o resto é servido direto, mais rápido).
-    rotas = {"version": 1, "include": ["/p/*", "/v/*", "/minhas", "/minhas/*", "/entrar", "/criar-conta", "/sair", "/atualizar"],
+    rotas = {"version": 1, "include": ["/", "/p/*", "/v/*", "/minhas", "/minhas/*", "/entrar", "/criar-conta", "/sair", "/atualizar",
+                         "/pin", "/pin/*", "/pinterest/*"],
              "exclude": []}
     escrever(SITE / "_routes.json", json.dumps(rotas, indent=2))
 
