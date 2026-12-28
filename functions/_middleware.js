@@ -50,6 +50,8 @@ h1{font-size:26px;margin:8px 0 12px}
 .grade .cel{display:block;padding:4px;box-sizing:border-box;position:relative}
 .grade .cel a.f{display:block;position:relative;height:0;overflow:hidden;background:#e6e6e6;outline:1px solid #000}
 .grade .cel a.f img{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+.grade .cel a.f.livre{height:auto;padding-top:0}
+.grade .cel a.f.livre img{position:static;height:auto}
 .foto{text-align:center}
 .foto .cel{display:inline-block;position:relative;max-width:100%}
 .foto img{max-width:100%;max-height:1500px;height:auto;display:block}
@@ -249,10 +251,16 @@ function montarGrade(celulas, dims) {
     const prop = d[0] ? d[1] / d[0] : 1.33;
     const src = c.src || miniUrl(c.id);
     const cls = c.vivo ? ` class="vivo"` : "";
-    const img = n < CARREGA_JA ? `<img${cls} src="${src}" data-src="${src}" data-on="1" alt="">` : `<img${cls} data-src="${src}" alt="">`;
     const k = alturas.indexOf(Math.min(...alturas));
-    cols[k].push(`<span class="cel" id="${c.ancora}"><a class="f" href="${c.href}" style="padding-top:${(prop * 100).toFixed(2)}%">` +
-      `${img}</a>${maisBotao(c.id)}${c.extra || ""}</span>`);
+    if (!d[0] || !d[1]) {
+      // sem medida: a foto aparece no formato dela, sem caixa fixa (carrega direto)
+      cols[k].push(`<span class="cel" id="${c.ancora}"><a class="f livre" href="${c.href}"><img${cls} src="${src}" alt=""></a>` +
+        `${maisBotao(c.id)}${c.extra || ""}</span>`);
+    } else {
+      const img = n < CARREGA_JA ? `<img${cls} src="${src}" data-src="${src}" data-on="1" alt="">` : `<img${cls} data-src="${src}" alt="">`;
+      cols[k].push(`<span class="cel" id="${c.ancora}"><a class="f" href="${c.href}" style="padding-top:${(prop * 100).toFixed(2)}%">` +
+        `${img}</a>${maisBotao(c.id)}${c.extra || ""}</span>`);
+    }
     alturas[k] += prop + (c.extra ? 0.25 : 0);
   });
   return `<div class="grade">${cols.map((c) => `<div class="col">${c.join("")}</div>`).join("")}</div><script>${LAZY_JS}</script>`;
@@ -508,7 +516,7 @@ function blocoPastas(pastas, dados) {
   }
   return `<div class="pastas">` + pastas.map((p) => {
     const capa = p.fotos.length
-      ? `<span class="capa" style="background-image:url(${imgDe(dados, p.fotos[0]).mini})"></span>`
+      ? `<span class="capa${p.fotos[0].startsWith("pin:") ? " vivo" : ""}" style="background-image:url(${imgDe(dados, p.fotos[0]).mini})"></span>`
       : `<span class="capa" style="border-style:dashed;background-color:#fff"></span>`;
     const n = p.fotos.length;
     return `<a href="/minhas/pasta?id=${enc(p.id)}">${capa}<b>${esc(p.nome)}</b><i>${n} foto${n === 1 ? "" : "s"}</i></a>`;
@@ -586,7 +594,7 @@ async function minhas(request, env, url, u) {
   // aba "Minhas pastas"
   if (rota === "") {
     return pagina("Minhas pastas", `
-      ${abas("minhas", podePinterest(env, u))}${blocoPastas(dados.pastas, dados)}
+      ${estiloRealce(await lerConfPin(env, u))}${abas("minhas", podePinterest(env, u))}${blocoPastas(dados.pastas, dados)}
       <form method="post" action="/minhas/criar" class="campo">
         <input type="text" name="nome" placeholder="Nova pasta"><button type="submit">Criar</button>
       </form>
@@ -808,14 +816,22 @@ async function pinTodos(env, u, caminho, max = 1000) {
 function imagensPin(pin) {
   const media = pin.media || {};
   const im = media.images || {};
-  const grande = im["1200x"] || im["originals"] || im["600x"] || im["400x300"] || im["150x150"];
-  const medio = im["600x"] || grande;
-  const capa = media.cover_image_url || "";
+  // lista de versões com endereço; ignora as cortadas (150x150, 400x300) na hora de medir a proporção
+  const versoes = Object.keys(im).map((k) => ({ k, ...im[k] })).filter((v) => v && v.url);
+  const largura = (v) => Number(v.width) || (/^(\d+)x/.exec(v.k) ? Number(/^(\d+)x/.exec(v.k)[1]) : 0);
+  const naoCortada = versoes.filter((v) => !/^\d+x\d+$/.test(v.k));
+  const ordem = (naoCortada.length ? naoCortada : versoes).slice().sort((a, b) => largura(a) - largura(b));
+  const grande = im.originals || im["1200x"] || ordem[ordem.length - 1];
+  const medio = im["600x"] || ordem.find((v) => largura(v) >= 500) || grande;
+  // proporção: da primeira versão não cortada que tiver largura e altura
+  const comMedida = naoCortada.find((v) => Number(v.width) && Number(v.height)) ||
+    (Number(media.width) && Number(media.height) ? { width: media.width, height: media.height } : null);
+  const capa = media.cover_image_url || (media.images_url) || "";
   return {
     m: medio ? medio.url : capa,
     t: grande ? grande.url : capa,
-    w: medio ? medio.width : (media.width || 0),
-    h: medio ? medio.height : (media.height || 0),
+    w: comMedida ? Number(comMedida.width) : 0,
+    h: comMedida ? Number(comMedida.height) : 0,
   };
 }
 
@@ -831,7 +847,7 @@ async function gravarConfPin(env, u, c) { await env.PASTAS.put(`pinconf:${u.nome
 // Pra ajustar: saturate = cor, contrast = contraste, brightness = brilho (1 = sem mudança).
 const FILTRO_REALCE = "saturate(1.35) contrast(1.12) brightness(0.98)";
 function estiloRealce(conf) {
-  return conf && conf.realce ? `<style>img.vivo{-webkit-filter:${FILTRO_REALCE};filter:${FILTRO_REALCE}}</style>` : "";
+  return conf && conf.realce ? `<style>.vivo{-webkit-filter:${FILTRO_REALCE};filter:${FILTRO_REALCE}}</style>` : "";
 }
 
 function iconePino(on) {
@@ -858,7 +874,7 @@ function blocoQuadros(quadros, fixadas, conf, volta) {
   return `<div class="pastas">` + quadros.map((b) => {
     const on = fixadas.includes(b.id);
     const capaUrl = (b.media && b.media.image_cover_url) || "";
-    const capa = capaUrl ? `<span class="capa" style="background-image:url(${esc(capaUrl)})"></span>` : `<span class="capa"></span>`;
+    const capa = capaUrl ? `<span class="capa vivo" style="background-image:url(${esc(capaUrl)})"></span>` : `<span class="capa"></span>`;
     const n = b.pin_count;
     const desc = conf.titulos && b.description ? `<span class="tit">${esc(resumo(b.description, 80))}</span>` : "";
     return `<div class="tile"><a href="/pin/pasta?id=${enc(b.id)}">${capa}<b>${esc(b.name)}</b>` +
@@ -934,6 +950,17 @@ async function paginasPinterest(request, env, url, u) {
   }
 
   try {
+    // diagnóstico: mostra como o Pinterest manda os dados (só pra conta autorizada)
+    if (rota === "teste") {
+      const quadros = await pinTodos(env, u, "/boards", 250);
+      const b = q.get("pasta") || (quadros[0] && quadros[0].id);
+      const pins = b ? (await pinGet(env, u, `/boards/${enc(b)}/pins?page_size=3`)).items || [] : [];
+      const amostra = { pasta: quadros.find((x) => x.id === b) || null, pins: pins.slice(0, 3) };
+      return pagina("Diagnóstico", `${abas("pin")}<h1>Diagnóstico</h1>
+        <p>Copie todo o texto abaixo e mande pro Claude.</p>
+        <pre style="white-space:pre-wrap;word-wrap:break-word;font-size:13px;border:1px solid #000;padding:8px">${esc(JSON.stringify(amostra, null, 1))}</pre>`);
+    }
+
     // lista de todas as pastas
     if (rota === "") {
       const quadros = await pinTodos(env, u, "/boards", 1000);
@@ -960,7 +987,7 @@ async function paginasPinterest(request, env, url, u) {
       if (L.secs && L.secs.length) {
         secoes = `<div class="pastas">` + L.secs.map((s) => {
           const dela = L.todos.filter((p) => p.board_section_id === s.id);
-          const capa = dela.length ? `<span class="capa" style="background-image:url(${esc(imagensPin(dela[0]).m)})"></span>` : `<span class="capa"></span>`;
+          const capa = dela.length ? `<span class="capa vivo" style="background-image:url(${esc(imagensPin(dela[0]).m)})"></span>` : `<span class="capa"></span>`;
           return `<a href="/pin/secao?pasta=${enc(L.board.id)}&id=${enc(s.id)}">${capa}<b>${esc(s.name)}</b><i>${dela.length} pin${dela.length === 1 ? "" : "s"}</i></a>`;
         }).join("") + `</div>`;
       }
